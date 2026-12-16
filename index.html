@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Algae Monitor Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f7f4; --card: #ffffff; --text: #1d2a22; --muted: #66756b; --line: #e3e9e4;
+    --accent: #2f8f5b; --ok: #2f8f5b; --ok-bg: #e5f4ea; --warn: #a66a00; --warn-bg: #fdf1dc;
+    --bad: #b3261e; --bad-bg: #fbe5e3; --na: #8a958e; --na-bg: #eef1ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101613; --card: #18211c; --text: #e6efe9; --muted: #93a39a; --line: #26322b;
+      --accent: #5cc48a; --ok: #5cc48a; --ok-bg: #173523; --warn: #f0b44c; --warn-bg: #3a2c12;
+      --bad: #f2867d; --bad-bg: #3d1a17; --na: #8a958e; --na-bg: #222b26;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 24px 8px; max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--na); }
+  .dot.on { background: var(--ok); } .dot.off { background: var(--bad); }
+  main { max-width: 1200px; margin: 0 auto; padding: 8px 24px 32px; }
+  .demo { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card .label { font-size: 13px; color: var(--muted); }
+  .card .value { font-size: 28px; font-weight: 600; margin: 6px 0 8px; font-variant-numeric: tabular-nums; }
+  .card .unit { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--na-bg); color: var(--na); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); }
+  .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 28px 0 12px; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0; }
+  .range button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; cursor: pointer; }
+  .range button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+  .chart-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .chart-card .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .chart-box { position: relative; height: 180px; }
+  .viewer { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
+  #tank3d { width: 100%; height: 440px; cursor: grab; }
+  #tank3d:active { cursor: grabbing; }
+  .viewer-legend { position: absolute; left: 14px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+  .viewer-legend span { font-size: 12px; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  .viewer-hint { position: absolute; right: 14px; top: 12px; font-size: 12px; color: var(--muted); pointer-events: none; }
+  @media (max-width: 420px) { #tank3d { height: 340px; } }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 24px 24px; }
+  @media (max-width: 420px) { .charts { grid-template-columns: 1fr; } header, main { padding-left: 14px; padding-right: 14px; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Algae Monitor</h1>
+    <div class="sub" id="clock"></div>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Menghubungkan...</span></div>
+</header>
+
+<main>
+  <div class="demo" id="demoBanner" hidden>Mode demo: data di bawah ini simulasi. Isi <code>DATABASE_URL</code> di file ini untuk menampilkan data asli dari ESP32.</div>
+
+  <section class="viewer" aria-label="Model 3D tangki alga">
+    <div id="tank3d"></div>
+    <div class="viewer-hint">Geser untuk memutar · scroll untuk zoom</div>
+    <div class="viewer-legend">
+      <span>Warna air = kepadatan alga</span>
+      <span>Gelembung = pompa/aerator</span>
+      <span>Lampu = intensitas cahaya</span>
+    </div>
+  </section>
+
+  <div class="grid" id="cards"></div>
+
+  <div class="section-head">
+    <h2>Riwayat</h2>
+    <div class="range" id="range">
+      <button data-n="60" class="active">1 jam</button>
+      <button data-n="360">6 jam</button>
+      <button data-n="1440">24 jam</button>
+    </div>
+  </div>
+  <div class="charts" id="charts"></div>
+</main>
+<footer>Data diperbarui otomatis tiap 5 detik. Riwayat disimpan tiap 1 menit.</footer>
+
+<script>
+// ============================================================
+// KONFIGURASI: isi dengan URL Realtime Database Firebase Anda.
+// Contoh: "https://algae-monitor-xxxx-default-rtdb.asia-southeast1.firebasedatabase.app"
+// Kosongkan ("") untuk mode demo.
+// ============================================================
+const DATABASE_URL = "https://algae-monitor-65bcd-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+const SENSORS = [
+  { key: "temp", label: "Suhu air",        unit: "°C",  dec: 1, chart: true, color: "#e07a3f",
+    status: v => v >= 20 && v <= 30 ? ["ok", "Ideal"] : v >= 18 && v <= 33 ? ["warn", "Perhatikan"] : ["bad", "Di luar batas"] },
+  { key: "ph",   label: "pH",              unit: "",    dec: 2, chart: true, color: "#7f6bd6",
+    status: v => v >= 7 && v <= 9 ? ["ok", "Ideal"] : v >= 6.5 && v <= 10 ? ["warn", "Perhatikan"] : ["bad", "Di luar batas"] },
+  { key: "turb", label: "Kekeruhan",       unit: "NTU", dec: 0, chart: true, color: "#2f8f5b",
+    status: () => ["", "Kepadatan alga"] },
+  { key: "lux",  label: "Intensitas cahaya", unit: "lux", dec: 0, chart: true, color: "#d4a514",
+    status: v => v < 200 ? ["", "Gelap"] : ["ok", "Terang"] },
+  { key: "ch4",  label: "Metana (CH₄)",    unit: "ppm", dec: 0, chart: true, color: "#c2185b",
+    status: v => v < 300 ? ["ok", "Normal"] : v < 1000 ? ["warn", "Meningkat"] : ["bad", "Tinggi"] },
+  { key: "nh3",  label: "Amonia (NH₃)",    unit: "ppm", dec: 1, chart: true, color: "#1f77b4",
+    status: v => v < 5 ? ["ok", "Normal"] : v < 25 ? ["warn", "Mulai berbau"] : ["bad", "Tinggi"] },
+  { key: "pump", label: "Pompa / aerator", unit: "", dec: 0, chart: false, bool: true },
+];
+
+const DEMO = !DATABASE_URL;
+const cardsEl = document.getElementById("cards");
+const chartsEl = document.getElementById("charts");
+const charts = {};
+let historyN = 60;
+
+// ---------- Kartu ----------
+for (const s of SENSORS) {
+  const c = document.createElement("div");
+  c.className = "card";
+  c.innerHTML = `<div class="label">${s.label}</div>
+    <div class="value"><span id="v-${s.key}">--</span><span class="unit">${s.unit}</span></div>
+    <span class="badge" id="b-${s.key}">--</span>`;
+  cardsEl.appendChild(c);
+}
+
+function renderLatest(d) {
+  window.algaeLatest = d || null;
+  for (const s of SENSORS) {
+    const vEl = document.getElementById("v-" + s.key);
+    const bEl = document.getElementById("b-" + s.key);
+    const v = d ? d[s.key] : null;
+    if (s.bool) {
+      vEl.textContent = v === true ? "ON" : v === false ? "OFF" : "--";
+      bEl.className = "badge " + (v ? "ok" : "");
+      bEl.textContent = v ? "Menyala" : v === false ? "Mati" : "--";
+      continue;
+    }
+    if (v === null || v === undefined || Number.isNaN(v)) {
+      vEl.textContent = "--"; bEl.className = "badge"; bEl.textContent = "Tidak terbaca";
+      continue;
+    }
+    vEl.textContent = Number(v).toFixed(s.dec);
+    const [cls, txt] = s.status(v);
+    bEl.className = "badge " + cls; bEl.textContent = txt;
+  }
+  setOnline(d && d.ts ? d.ts : null);
+}
+
+function setOnline(ts) {
+  const dot = document.getElementById("dot");
+  const txt = document.getElementById("statusText");
+  if (!ts) { dot.className = "dot off"; txt.textContent = "Belum ada data"; return; }
+  const age = (Date.now() - ts) / 1000;
+  const when = new Date(ts).toLocaleTimeString("id-ID");
+  if (age < 30) { dot.className = "dot on"; txt.textContent = (DEMO ? "Demo" : "Online") + " · update " + when; }
+  else { dot.className = "dot off"; txt.textContent = "Offline · data terakhir " + new Date(ts).toLocaleString("id-ID"); }
+}
+
+// ---------- Grafik ----------
+const css = getComputedStyle(document.documentElement);
+const gridColor = css.getPropertyValue("--line").trim();
+const tickColor = css.getPropertyValue("--muted").trim();
+
+for (const s of SENSORS.filter(s => s.chart)) {
+  const box = document.createElement("div");
+  box.className = "chart-card";
+  box.innerHTML = `<div class="label">${s.label}${s.unit ? " (" + s.unit + ")" : ""}</div><div class="chart-box"><canvas id="c-${s.key}"></canvas></div>`;
+  chartsEl.appendChild(box);
+  charts[s.key] = new Chart(document.getElementById("c-" + s.key), {
+    type: "line",
+    data: { labels: [], datasets: [{ data: [], borderColor: s.color, backgroundColor: s.color + "22", fill: true, borderWidth: 2, pointRadius: 0, tension: 0.3, spanGaps: true }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: tickColor, maxTicksLimit: 6, maxRotation: 0 }, grid: { display: false } },
+        y: { ticks: { color: tickColor, maxTicksLimit: 5 }, grid: { color: gridColor } }
+      }
+    }
+  });
+}
+
+function renderHistory(rows) {
+  rows.sort((a, b) => a.ts - b.ts);
+  const labels = rows.map(r => new Date(r.ts).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
+  for (const key in charts) {
+    charts[key].data.labels = labels;
+    charts[key].data.datasets[0].data = rows.map(r => r[key] ?? null);
+    charts[key].update();
+  }
+}
+
+// ---------- Sumber data ----------
+async function fetchJson(path) {
+  const res = await fetch(DATABASE_URL + path);
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+
+async function loadLatest() {
+  if (DEMO) return renderLatest(demoPoint(Date.now()));
+  try { renderLatest(await fetchJson("/latest.json")); }
+  catch (e) { document.getElementById("statusText").textContent = "Gagal memuat: " + e.message; document.getElementById("dot").className = "dot off"; }
+}
+
+async function loadHistory() {
+  if (DEMO) {
+    const now = Date.now(), rows = [];
+    for (let i = historyN - 1; i >= 0; i--) rows.push(demoPoint(now - i * 60000));
+    return renderHistory(rows);
+  }
+  try {
+    const q = '/history.json?orderBy=' + encodeURIComponent('"$key"') + '&limitToLast=' + historyN;
+    const data = await fetchJson(q);
+    renderHistory(data ? Object.values(data).filter(r => r && r.ts) : []);
+  } catch (e) { console.error(e); }
+}
+
+// Data simulasi: pola siang-malam sederhana
+function demoPoint(t) {
+  const h = new Date(t).getHours() + new Date(t).getMinutes() / 60;
+  const day = Math.max(0, Math.sin((h - 6) / 12 * Math.PI));
+  const n = (a) => (Math.sin(t / 97000) + Math.sin(t / 41000)) * a;
+  return {
+    ts: t,
+    temp: 26 + day * 2.5 + n(0.2),
+    ph: 7.6 + day * 0.9 + n(0.03),
+    turb: 420 + (t / 3.6e6 % 24) * 2 + n(8),
+    lux: day * 6000 + 50 + n(80),
+    ch4: 40 + n(10),
+    nh3: 1.5 + n(0.4),
+    pump: Math.floor(t / 900000) % 2 === 0,
+  };
+}
+
+// ---------- Jalankan ----------
+document.getElementById("demoBanner").hidden = !DEMO;
+document.getElementById("range").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#range button").forEach(x => x.classList.toggle("active", x === b));
+  historyN = Number(b.dataset.n);
+  loadHistory();
+});
+function tick() { document.getElementById("clock").textContent = new Date().toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+setInterval(tick, 1000); tick();
+loadLatest(); loadHistory();
+setInterval(loadLatest, 5000);
+setInterval(loadHistory, 60000);
+</script>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
+const host = document.getElementById("tank3d");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+host.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+camera.position.set(9.5, 8.4, 13.8);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 3.9, 0);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minDistance = 9;
+controls.maxDistance = 24;
+controls.maxPolarAngle = Math.PI * 0.52;
+controls.autoRotate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+controls.autoRotateSpeed = 0.6;
+
+// ---------- Cahaya ----------
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6b6250, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(5, 9, 6);
+scene.add(sun);
+const growLight = new THREE.PointLight(0xf4ffe8, 0, 9, 1.6);
+growLight.position.set(0, 3.6, -0.55);
+scene.add(growLight);
+
+// ---------- Material ----------
+const cream = new THREE.MeshStandardMaterial({ color: 0xe6d6b0, roughness: 0.62, metalness: 0.02 });
+const creamDark = new THREE.MeshStandardMaterial({ color: 0xcdbb92, roughness: 0.7 });
+const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false });
+const liquid = new THREE.MeshStandardMaterial({ color: 0x6fc24a, roughness: 0.35, transparent: true, opacity: 0.78, emissive: 0x2c6b12, emissiveIntensity: 0.25, depthWrite: false });
+const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf2ffe6, emissiveIntensity: 0.2 });
+
+function box(w, h, d, mat, x, y, z, r = 0.06) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat);
+  m.position.set(x, y, z);
+  scene.add(m);
+  return m;
+}
+
+// ---------- Rangka photobioreactor ----------
+box(3.6, 0.45, 2.5, creamDark, 0, 0.225, 0);            // alas
+box(3.3, 0.3, 2.25, cream, 0, 0.6, 0);                   // dudukan
+box(3.2, 6.4, 0.16, cream, 0, 3.95, -1.0);               // panel belakang
+box(0.18, 6.4, 2.1, cream, -1.55, 3.95, -0.03);          // sisi kiri
+box(0.18, 6.4, 0.8, cream, 1.55, 3.95, -0.68);           // sisi kanan (belakang)
+box(0.18, 1.1, 0.75, cream, 1.55, 1.3, 0.62);            // tangga 1
+box(0.18, 2.3, 0.5, cream, 1.55, 1.9, 0.12);             // tangga 2
+box(3.2, 0.35, 0.2, cream, 0, 0.92, 0.98);               // bibir depan bawah
+const head = box(3.5, 1.25, 2.35, cream, 0, 7.75, 0, 0.1); // kotak panel atas
+box(3.2, 0.12, 2.1, creamDark, 0, 7.08, 0);              // list bawah kepala
+
+// Tombol bulat di kepala
+const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x8c8170, roughness: 0.4, metalness: 0.4 }));
+knob.rotation.x = Math.PI / 2; knob.position.set(1.25, 7.85, 1.2); scene.add(knob);
+
+// Layar di kepala (menampilkan data)
+const screenCanvas = document.createElement("canvas");
+screenCanvas.width = 512; screenCanvas.height = 160;
+const sctx = screenCanvas.getContext("2d");
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+screenTex.colorSpace = THREE.SRGBColorSpace;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.66), new THREE.MeshBasicMaterial({ map: screenTex }));
+screen.position.set(-0.3, 7.8, 1.181); scene.add(screen);
+
+function drawScreen(d) {
+  const f = (v, n) => (v === null || v === undefined || Number.isNaN(v)) ? "--" : Number(v).toFixed(n);
+  sctx.fillStyle = "#0f1a12"; sctx.fillRect(0, 0, 512, 160);
+  sctx.strokeStyle = "#2f5d3a"; sctx.lineWidth = 6; sctx.strokeRect(3, 3, 506, 154);
+  sctx.fillStyle = "#7ee08a"; sctx.font = "600 26px monospace";
+  sctx.fillText("ALGAE MONITOR", 22, 42);
+  sctx.fillStyle = d && d.pump ? "#7ee08a" : "#e08a7e";
+  sctx.fillText(d && d.pump ? "POMPA ON" : "POMPA OFF", 330, 42);
+  sctx.fillStyle = "#d8f5dc"; sctx.font = "500 34px monospace";
+  sctx.fillText(f(d && d.temp, 1) + "°C", 22, 98);
+  sctx.fillText("pH " + f(d && d.ph, 2), 250, 98);
+  sctx.font = "500 24px monospace"; sctx.fillStyle = "#a8d8b0";
+  sctx.fillText(f(d && d.turb, 0) + " NTU   " + f(d && d.lux, 0) + " lux", 22, 140);
+  screenTex.needsUpdate = true;
+}
+drawScreen(null);
+
+// Lampu tumbuh (panel di dinding belakang)
+const lamp = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 5.6), lampMat);
+lamp.position.set(0, 3.85, -0.91); scene.add(lamp);
+
+// ---------- Kolom kaca + air alga ----------
+const columns = [];
+const colW = 1.15, colD = 1.2, colH = 5.7, waterH = 5.2, baseY = 1.0;
+for (const x of [-0.66, 0.66]) {
+  const g = new THREE.Mesh(new RoundedBoxGeometry(colW, colH, colD, 3, 0.05), glass);
+  g.position.set(x, baseY + colH / 2, -0.15); g.renderOrder = 2; scene.add(g);
+  const w = new THREE.Mesh(new THREE.BoxGeometry(colW - 0.1, waterH, colD - 0.1), liquid);
+  w.position.set(x, baseY + 0.05 + waterH / 2, -0.15); w.renderOrder = 1; scene.add(w);
+  columns.push({ x, z: -0.15 });
+}
+
+// ---------- Gelembung (aerator) ----------
+const BUBBLES = 70;
+const bubbleGeo = new THREE.SphereGeometry(1, 12, 8);
+const bubbleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.1, depthWrite: false });
+const bubbles = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLES * columns.length);
+bubbles.renderOrder = 3; scene.add(bubbles);
+const bState = [];
+for (let c = 0; c < columns.length; c++) for (let i = 0; i < BUBBLES; i++) {
+  bState.push({ c, y: baseY + 0.1 + Math.random() * waterH, ox: (Math.random() - 0.5) * 0.7, oz: (Math.random() - 0.5) * 0.7,
+                v: 0.6 + Math.random() * 0.9, r: 0.025 + Math.random() * 0.04, ph: Math.random() * 6.28, alive: true });
+}
+const tmp = new THREE.Object3D();
+
+// ---------- Partikel alga ----------
+const PCOUNT = 900;
+const pPos = new Float32Array(PCOUNT * 3), pSeed = new Float32Array(PCOUNT);
+for (let i = 0; i < PCOUNT; i++) {
+  const col = columns[i % columns.length];
+  pPos[i * 3] = col.x + (Math.random() - 0.5) * (colW - 0.2);
+  pPos[i * 3 + 1] = baseY + 0.1 + Math.random() * (waterH - 0.2);
+  pPos[i * 3 + 2] = col.z + (Math.random() - 0.5) * (colD - 0.2);
+  pSeed[i] = Math.random() * 100;
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+const pMat = new THREE.PointsMaterial({ color: 0x2f7a1e, size: 0.045, transparent: true, opacity: 0.7, depthWrite: false });
+const algae = new THREE.Points(pGeo, pMat); algae.renderOrder = 1; scene.add(algae);
+
+// ---------- Hubungan data → visual ----------
+const cur = { dens: 0.4, light: 0.6, pump: 1 };
+const tgt = { dens: 0.4, light: 0.6, pump: 1 };
+const clear = new THREE.Color(0xa9e58c), dense = new THREE.Color(0x1d5a14);
+let lastTs = -1;
+
+function readData() {
+  const d = window.algaeLatest;
+  if (!d || d.ts === lastTs) return;
+  lastTs = d.ts;
+  if (typeof d.turb === "number") tgt.dens = THREE.MathUtils.clamp(d.turb / 800, 0, 1);
+  if (typeof d.lux === "number") tgt.light = THREE.MathUtils.clamp(d.lux / 6000, 0, 1);
+  tgt.pump = d.pump ? 1 : 0;
+  drawScreen(d);
+}
+
+function resize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(host); resize();
+
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  readData();
+  for (const k in cur) cur[k] += (tgt[k] - cur[k]) * Math.min(1, dt * 2);
+
+  liquid.color.copy(clear).lerp(dense, cur.dens);
+  liquid.opacity = 0.55 + cur.dens * 0.38;
+  pMat.opacity = 0.25 + cur.dens * 0.7;
+  lampMat.emissiveIntensity = 0.15 + cur.light * 1.6;
+  liquid.emissiveIntensity = 0.08 + cur.light * 0.45;
+  growLight.intensity = cur.light * 14;
+
+  let i = 0;
+  for (const b of bState) {
+    if (b.alive) {
+      b.y += b.v * dt;
+      if (b.y > baseY + waterH) { b.y = baseY + 0.1; b.alive = tgt.pump > 0.5; }
+    } else if (tgt.pump > 0.5 && Math.random() < dt * 0.8) { b.alive = true; b.y = baseY + 0.1; }
+    const col = columns[b.c];
+    const s = b.alive ? b.r : 0;
+    tmp.position.set(col.x + b.ox + Math.sin(t * 3 + b.ph) * 0.03, b.y, col.z + b.oz);
+    tmp.scale.setScalar(s); tmp.updateMatrix();
+    bubbles.setMatrixAt(i++, tmp.matrix);
+  }
+  bubbles.instanceMatrix.needsUpdate = true;
+
+  const pos = pGeo.attributes.position.array;
+  for (let k = 0; k < PCOUNT; k++) {
+    pos[k * 3 + 1] += Math.sin(t * 0.6 + pSeed[k]) * 0.0015 + cur.pump * 0.002;
+    if (pos[k * 3 + 1] > baseY + waterH - 0.05) pos[k * 3 + 1] = baseY + 0.1;
+  }
+  pGeo.attributes.position.needsUpdate = true;
+
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>
