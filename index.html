@@ -78,7 +78,7 @@
     <div id="tank3d"></div>
     <div class="viewer-legend">
       <span>Warna air = kepadatan alga</span>
-      <span>Gelembung = pompa/aerator</span>
+      <span>Gelembung = aerator</span>
       <span>Lampu = intensitas cahaya</span>
     </div>
   </section>
@@ -110,15 +110,14 @@ const SENSORS = [
     status: v => v >= 20 && v <= 30 ? ["ok", "Ideal"] : v >= 18 && v <= 33 ? ["warn", "Perhatikan"] : ["bad", "Di luar batas"] },
   { key: "ph",   label: "pH",              unit: "",    dec: 2, chart: true, color: "#7f6bd6",
     status: v => v >= 7 && v <= 9 ? ["ok", "Ideal"] : v >= 6.5 && v <= 10 ? ["warn", "Perhatikan"] : ["bad", "Di luar batas"] },
-  { key: "turb", label: "Kekeruhan",       unit: "NTU", dec: 0, chart: true, color: "#2f8f5b",
-    status: () => ["", "Kepadatan alga"] },
+  { key: "od",   label: "Indeks kekeruhan (OD)", unit: "", dec: 2, chart: true, color: "#2f8f5b",
+    status: v => v < 0.1 ? ["ok", "Jernih"] : v < 0.5 ? ["", "Alga tumbuh"] : ["warn", "Pekat"] },
   { key: "lux",  label: "Intensitas cahaya", unit: "lux", dec: 0, chart: true, color: "#d4a514",
     status: v => v < 200 ? ["", "Gelap"] : ["ok", "Terang"] },
   { key: "ch4",  label: "Metana (CH₄)",    unit: "ppm", dec: 0, chart: true, color: "#c2185b",
     status: v => v < 300 ? ["ok", "Normal"] : v < 1000 ? ["warn", "Meningkat"] : ["bad", "Tinggi"] },
   { key: "nh3",  label: "Amonia (NH₃)",    unit: "ppm", dec: 1, chart: true, color: "#1f77b4",
     status: v => v < 5 ? ["ok", "Normal"] : v < 25 ? ["warn", "Mulai berbau"] : ["bad", "Tinggi"] },
-  { key: "pump", label: "Pompa / aerator", unit: "", dec: 0, chart: false, bool: true },
 ];
 
 const DEMO = !DATABASE_URL;
@@ -240,11 +239,10 @@ function demoPoint(t) {
     ts: t,
     temp: 26 + day * 2.5 + n(0.2),
     ph: 7.6 + day * 0.9 + n(0.03),
-    turb: 420 + (t / 3.6e6 % 24) * 2 + n(8),
+    od: 0.25 + (t / 3.6e6 % 24) * 0.01 + n(0.02),
     lux: day * 6000 + 50 + n(80),
     ch4: 40 + n(10),
     nh3: 1.5 + n(0.4),
-    pump: Math.floor(t / 900000) % 2 === 0,
   };
 }
 
@@ -349,13 +347,13 @@ function drawScreen(d) {
   sctx.strokeStyle = "#2f5d3a"; sctx.lineWidth = 6; sctx.strokeRect(3, 3, 506, 154);
   sctx.fillStyle = "#7ee08a"; sctx.font = "600 26px monospace";
   sctx.fillText("ALGAE MONITOR", 22, 42);
-  sctx.fillStyle = d && d.pump ? "#7ee08a" : "#e08a7e";
-  sctx.fillText(d && d.pump ? "POMPA ON" : "POMPA OFF", 330, 42);
+  sctx.fillStyle = "#a8d8b0"; sctx.font = "500 22px monospace";
+  sctx.fillText(d && d.ts ? new Date(d.ts).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "--:--", 400, 42);
   sctx.fillStyle = "#d8f5dc"; sctx.font = "500 34px monospace";
   sctx.fillText(f(d && d.temp, 1) + "°C", 22, 98);
   sctx.fillText("pH " + f(d && d.ph, 2), 250, 98);
   sctx.font = "500 24px monospace"; sctx.fillStyle = "#a8d8b0";
-  sctx.fillText(f(d && d.turb, 0) + " NTU   " + f(d && d.lux, 0) + " lux", 22, 140);
+  sctx.fillText("OD " + f(d && d.od, 2) + "   " + f(d && d.lux, 0) + " lux", 22, 140);
   screenTex.needsUpdate = true;
 }
 drawScreen(null);
@@ -413,9 +411,8 @@ function readData() {
   const d = window.algaeLatest;
   if (!d || d.ts === lastTs) return;
   lastTs = d.ts;
-  if (typeof d.turb === "number") tgt.dens = THREE.MathUtils.clamp(d.turb / 800, 0, 1);
+  if (typeof d.od === "number") tgt.dens = THREE.MathUtils.clamp(d.od / 1.0, 0, 1);
   if (typeof d.lux === "number") tgt.light = THREE.MathUtils.clamp(d.lux / 6000, 0, 1);
-  tgt.pump = d.pump ? 1 : 0;
   drawScreen(d);
 }
 
